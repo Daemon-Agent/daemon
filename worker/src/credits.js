@@ -1,4 +1,4 @@
-// Night-shift seconds per Telegram chat: a free daily allowance first, then seconds bought by burning $DAEMON.
+// Night-shift seconds per Telegram chat: a free daily allowance first, then seconds bought by burning $DMNTS.
 const free = (env) => +env.FREE_SECONDS_PER_DAY || 600;
 const today = () => new Date().toISOString().slice(0, 10);
 

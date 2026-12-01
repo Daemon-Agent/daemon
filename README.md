@@ -43,7 +43,7 @@ Factory: [`0x85e17517b114b52fe3f7e2928c3db64b7148b434`](https://robinhoodchain.b
 
 ## Burn pass
 
-Computer time costs real money, so each Telegram chat gets a free daily allowance. Beyond that, you buy hours by sending $DAEMON to one of your daemon wallets. The wallet burns it onchain, and the server credits hours at a fixed USD price per hour (`USD_PER_HOUR`). The token is valued at the lower of the live curve price and its 1-hour average, so pumping right before a burn buys nothing extra. Every burn is logged with its transaction.
+Computer time costs real money, so each Telegram chat gets a free daily allowance. Beyond that, you buy hours by sending $DMNTS to one of your daemon wallets. The wallet burns it onchain, and the server credits hours at a fixed USD price per hour (`USD_PER_HOUR`). The token is valued at the lower of the live curve price and its 1-hour average, so pumping right before a burn buys nothing extra. Every burn is logged with its transaction.
 
 ## Models
 

@@ -314,7 +314,7 @@ daily cap: ${cap} ETH, enforced by the contract
 ${EXPLORER}/address/${w.address}
 
 • send ETH for it to spend. every payment still waits for your tap.
-• send $DAEMON to it and it burns them for night-shift minutes.
+• send $DMNTS to it and it burns them for night-shift minutes.
 • freeze, change the cap or withdraw any time: blockscout → contract → write, from your owner address.`);
 }
 
@@ -488,7 +488,7 @@ export async function handleUpdate(env, upd, ctx, runAgent) {
     const perHour = +env.USD_PER_HOUR || 1;
     return say(`night-shift minutes (computer time):
 free today: ${Math.floor(b.freeLeft / 60)}m · bought: ${Math.floor(b.paid / 60)}m
-${env.TOKEN_ADDRESS ? `burn pass: send $DAEMON to any of your daemon wallets. it gets burned onchain and you get 1 hour per $${perHour} burned, at the lower of the live and 1-hour average price.` : "burn pass switches on after $DAEMON launches."} free minutes reset at 00:00 utc.`);
+${env.TOKEN_ADDRESS ? `burn pass: send $DMNTS to any of your daemon wallets. it gets burned onchain and you get 1 hour per $${perHour} burned, at the lower of the live and 1-hour average price.` : "burn pass switches on after $DMNTS launches."} free minutes reset at 00:00 utc.`);
   }
 
   if (cmd === "summon") {

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// After $DAEMON launches: node scripts/set-burn-token.mjs <factory> <tokenCA>
+// After $DMNTS launches: node scripts/set-burn-token.mjs <factory> <tokenCA>
 // One-time call; the factory refuses a second one.
 import fs from "node:fs";
 import os from "node:os";

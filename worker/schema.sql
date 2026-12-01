@@ -106,7 +106,7 @@ CREATE TABLE IF NOT EXISTS files (
 );
 CREATE INDEX IF NOT EXISTS files_agent ON files (agent_id, ts);
 
--- money in and out, in USD: kind = ai (model spend), fee (creator fees earned), burn (value of $DAEMON burned), price (token price sample)
+-- money in and out, in USD: kind = ai (model spend), fee (creator fees earned), burn (value of $DMNTS burned), price (token price sample)
 CREATE TABLE IF NOT EXISTS ledger (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ts INTEGER NOT NULL,

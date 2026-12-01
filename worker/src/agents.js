@@ -258,7 +258,7 @@ async function computerStep(env, a, mem) {
   if (a.kind === "user") {
     const b = await balance(env, a.owner_chat);
     budget = Math.min(budget, b.freeLeft + b.paid);
-    if (budget < 20) return { lines: ["out of night-shift minutes for today. back at 00:00 utc, or burn $DAEMON for more."], step: "out of minutes" };
+    if (budget < 20) return { lines: ["out of night-shift minutes for today. back at 00:00 utc, or burn $DMNTS for more."], step: "out of minutes" };
   }
   const r = await runComputer(env, a, mem, { budgetSec: budget, payRule: a.plan.pay ? payRule(a.plan.pay) : "", model: a.kind === "house" ? "pro" : "agent", deep });
   if (a.kind === "user") await spend(env, a.owner_chat, r.seconds);
@@ -406,7 +406,7 @@ async function burnSweep(env) {
       .bind(r.tx, w.chat, w.agent_id, w.address, r.amount.toString(), sec, Date.now()).run();
     await env.DB.prepare("INSERT INTO ledger (ts,kind,usd,note) VALUES (?,?,?,?)").bind(Date.now(), "burn", usd, r.tx).run();
     await credit(env, w.chat, sec, r.amount.toString());
-    const line = `burned ${tokens.toLocaleString("en-US", { maximumFractionDigits: 0 })} $DAEMON (~$${usd.toFixed(2)}). +${Math.round(sec / 60)} night-shift minutes.`;
+    const line = `burned ${tokens.toLocaleString("en-US", { maximumFractionDigits: 0 })} $DMNTS (~$${usd.toFixed(2)}). +${Math.round(sec / 60)} night-shift minutes.`;
     await env.DB.prepare("INSERT INTO logs (agent_id,ts,line) VALUES (?,?,?)").bind(w.agent_id, Date.now(), line).run();
     await tgSend(env, w.chat, `${line}\nhttps://robinhoodchain.blockscout.com/tx/${r.tx}`).catch(() => {});
   }

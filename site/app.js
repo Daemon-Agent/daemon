@@ -261,8 +261,8 @@
       const e = m?.economics;
       if (!e) return (nums.innerHTML = `<div><b>—</b><span>numbers unavailable right now</span></div>`);
       const cells = page === "token"
-        ? [[usd(e.feesAllTimeUsd), "creator fees earned, all time"], [usd(e.aiAllTimeUsd), "spent on models, all time"], [usd(e.burnedTodayUsd), "$DAEMON burned today"], [`$${e.usdPerHour}`, "buys 1 hour of computer time"]]
-        : [[usd(e.aiSpentTodayUsd), "spent on models today"], [usd(e.aiBudgetTodayUsd), "model budget today"], [usd(e.fees24hUsd), "creator fees, last 24h"], [usd(e.burnedTodayUsd), "$DAEMON burned today"]];
+        ? [[usd(e.feesAllTimeUsd), "creator fees earned, all time"], [usd(e.aiAllTimeUsd), "spent on models, all time"], [usd(e.burnedTodayUsd), "$DMNTS burned today"], [`$${e.usdPerHour}`, "buys 1 hour of computer time"]]
+        : [[usd(e.aiSpentTodayUsd), "spent on models today"], [usd(e.aiBudgetTodayUsd), "model budget today"], [usd(e.fees24hUsd), "creator fees, last 24h"], [usd(e.burnedTodayUsd), "$DMNTS burned today"]];
       nums.innerHTML = cells.map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("");
       if ($("#econ-copy") && e.floorUsd !== undefined) {
         $("#econ-copy").textContent = `It thinks with OpenAI models. When OpenAI is down or the day's model budget is spent, it falls back to open models on Cloudflare Workers AI. The daily budget is ${Math.round(e.feeShare * 100)}% of the last 24 hours of creator fees, never below $${e.floorUsd}.`;
@@ -284,7 +284,7 @@
       ["one-time research jobs that hand over report.md, csv, charts", (m) => m.sandbox && !!m.telegram],
       ["daemon wallets on robinhood chain, cap enforced by the contract", (m) => !!m.wallets],
       ["one-tap approvals for payments", (m) => !!(m.wallets && m.telegram)],
-      ["$DAEMON burn pass for computer time", (m) => !!m.burnPass],
+      ["$DMNTS burn pass for computer time", (m) => !!m.burnPass],
       ["model spend capped by creator fees, public at /api/meta", (m) => !!m.economics],
       ["open source, contracts verified on Sourcify", () => !!cfg.github],
       ["daemons that hand work to other daemons", null],
@@ -304,7 +304,7 @@
   if ($("#burns")) {
     fetch("/api/burns").then((r) => r.json()).then(({ burns }) => {
       $("#burns-empty").hidden = burns.length > 0;
-      $("#burns").innerHTML = burns.map((b) => `<li><span>${(Number(BigInt(b.amount) / 10n ** 15n) / 1000).toLocaleString("en-US", { maximumFractionDigits: 0 })} $DAEMON → ${Math.round(b.sec / 60)} min · ${ago(b.ts)}</span><a href="https://robinhoodchain.blockscout.com/tx/${esc(b.tx)}" target="_blank" rel="noopener">tx ↗</a></li>`).join("");
+      $("#burns").innerHTML = burns.map((b) => `<li><span>${(Number(BigInt(b.amount) / 10n ** 15n) / 1000).toLocaleString("en-US", { maximumFractionDigits: 0 })} $DMNTS → ${Math.round(b.sec / 60)} min · ${ago(b.ts)}</span><a href="https://robinhoodchain.blockscout.com/tx/${esc(b.tx)}" target="_blank" rel="noopener">tx ↗</a></li>`).join("");
     }).catch(() => ($("#burns-empty").hidden = false));
   }
 
@@ -417,7 +417,7 @@
 
   // footer links (only real ones)
   const renderLinks = () => {
-    const links = [`<a href="/chat">chat</a>`, `<a href="/office">office</a>`, `<a href="/how">how</a>`, `<a href="/token">$DAEMON</a>`];
+    const links = [`<a href="/chat">chat</a>`, `<a href="/office">office</a>`, `<a href="/how">how</a>`, `<a href="/token">$DMNTS</a>`];
     if (cfg.x) links.push(`<a href="${cfg.x}" target="_blank" rel="noopener">x ↗</a>`);
     if (cfg.github) links.push(`<a href="${cfg.github}" target="_blank" rel="noopener">source ↗</a>`);
     if (cfg.telegram) links.push(`<a href="${cfg.telegram}" target="_blank" rel="noopener">telegram ↗</a>`);
