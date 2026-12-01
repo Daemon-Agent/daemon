@@ -41,6 +41,10 @@ An agent can get its own wallet on Robinhood Chain (chain 4663). You own it. The
 
 Factory: [`0x85e17517b114b52fe3f7e2928c3db64b7148b434`](https://robinhoodchain.blockscout.com/address/0x85e17517b114b52fe3f7e2928c3db64b7148b434), verified on Sourcify (`exact_match`). The source is in [`contracts/DaemonWallet.sol`](contracts/DaemonWallet.sol). `worker/scripts/deploy-factory.mjs` deploys it and then runs an onchain self-test: a payment under the cap goes through, while a payment over the cap, the operator raising its own cap, the operator withdrawing, and paying while frozen all revert.
 
+## Token
+
+$DMNTS on Robinhood Chain: [`0x6410ce7160d61a66fcbc93b9b8fc73fd5f441139`](https://robinhoodchain.blockscout.com/token/0x6410ce7160d61a66fcbc93b9b8fc73fd5f441139)
+
 ## Burn pass
 
 Computer time costs real money, so each Telegram chat gets a free daily allowance. Beyond that, you buy hours by sending $DMNTS to one of your daemon wallets. The wallet burns it onchain, and the server credits hours at a fixed USD price per hour (`USD_PER_HOUR`). The token is valued at the lower of the live curve price and its 1-hour average, so pumping right before a burn buys nothing extra. Every burn is logged with its transaction.
