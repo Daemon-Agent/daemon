@@ -32,7 +32,7 @@ async function launchesTool(env, { minutes, min_dev_eth }) {
   const sold = await devSold(env, pick).catch(() => new Map());
   return {
     window_minutes: m, total_launches: launches.length, matching: launches.filter((l) => l.devBuyEth >= minDev).length,
-    launches: pick.map((l) => ({ symbol: l.symbol, name: l.name, token: l.token, when: l.when, dev_buy_eth: l.devBuyEth, dev_sold_eth: +(sold.get(l.curve.toLowerCase()) || 0).toFixed(4) })),
+    launches: pick.map((l) => ({ symbol: l.symbol, name: l.name, token: l.token, when: l.when, dev_buy_eth: l.devBuyEth, dev_sold_eth: +(sold.get(l.token.toLowerCase()) || 0).toFixed(4) })),
   };
 }
 

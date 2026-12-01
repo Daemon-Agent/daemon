@@ -1,4 +1,6 @@
-// Robinhood Chain reads straight from the public RPC: Pons launches, Pons curve trades, holders and wallet activity.
+// Robinhood Chain reads straight from the public RPC: Pons launches, Pons trades, holders and wallet activity.
+// Pons has two launch paths: the original bonding-curve factory, and the newer factory that opens a Uniswap v4 pool behind the Pons hook.
+import { encodeAbiParameters, keccak256 } from "viem";
 import { price } from "./tools.js";
 
 const PUBLIC_RPCS = ["https://robinhood.rpc.pinax.network", "https://rpc.mainnet.chain.robinhood.com"];
@@ -17,6 +19,17 @@ const T = {
   graduated: "0xf8d37a90738ae063b8b8058b66f5880cf3cf7ab0c5d4fa78219696591dfbfb67",
   transfer: "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
 };
+const POOL_FACTORY = "0x134216de473810945cd63d6c874e7a5c42e64ced";
+const HOOK = "0xb496109611aafb4f4b3792fff19f7bc80e5d65cc";
+const POOL_MANAGER = "0x8366a39cc670b4001a1121b8f6a443a643e40951";
+const P = {
+  launch: "0x842c5bda411a0e2bd89d5c6ff6127908991b5ace838b8ffea29341800846f331",
+  pool: "0x01bf263a1db1652580721573296e1a1fa70b3d4c87f61d02a69c4e1109d2d573",
+  devBuy: "0x1c0648243112e55e683f574928aa13e0f1382a97229803d74099b327f11ab0b6",
+  swap: "0x40e9cecb9f5f1f1c5b9c97dec2917b7ee92e57ba5563708daca94dd84ad7112f",
+};
+const INFRA = new Set([POOL_MANAGER, HOOK]);
+const int128 = (w) => BigInt.asIntN(128, w);
 const ZERO = "0x0000000000000000000000000000000000000000";
 const BURNS = new Set([ZERO, "0x000000000000000000000000000000000000dead"]);
 export const MS_PER_BLOCK = 182;
@@ -117,12 +130,19 @@ async function cached(env, k, fn) {
   return v;
 }
 
-// Where and how a Pons token launched. Searches the factory log backwards in 10M-block windows.
+// Where and how a Pons token launched. Searches both factory logs backwards in 10M-block windows.
 async function ponsLaunch(env, token) {
   return cached(env, `pons:${token}`, async () => {
     const head = await headBlock();
     for (let k = 0; k < 6; k++) {
       const hi = head - k * ADDR_SPAN, lo = Math.max(0, hi - ADDR_SPAN + 1);
+      const [p] = await rpc("eth_getLogs", [{ address: POOL_FACTORY, topics: [P.launch, topicOf(token)], fromBlock: hex(lo), toBlock: hex(hi) }]);
+      if (p) {
+        const rc = await rpc("eth_getTransactionReceipt", [p.transactionHash]).catch(() => null);
+        const reg = rc?.logs.find((x) => x.address.toLowerCase() === HOOK && x.topics[0] === P.pool);
+        const buy = rc?.logs.find((x) => x.address.toLowerCase() === HOOK && x.topics[0] === P.devBuy);
+        return { pool: reg?.topics[1] || buy?.topics[1] || null, curve: null, creator: addrOf(p.topics[2]), block: parseInt(p.blockNumber, 16), tx: p.transactionHash, devEth: buy ? eth(words(buy.data)[0]) : 0 };
+      }
       const [l] = await rpc("eth_getLogs", [{ address: FACTORY, topics: [T.launch, topicOf(token)], fromBlock: hex(lo), toBlock: hex(hi) }]);
       if (l) {
         const rc = await rpc("eth_getTransactionReceipt", [l.transactionHash]).catch(() => null);
@@ -144,13 +164,99 @@ async function spotPriceEth(curve) {
   return out > 0n ? 1e-4 / eth(out) : null;
 }
 
-// Full read of a Pons token: launch, dev behaviour, curve trades, holders, price.
+// ETH per token from the pool's slot0 in the v4 PoolManager (currency0 is native ETH, currency1 the token).
+async function poolSpotEth(poolId) {
+  const slot = keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "uint256" }], [poolId, 6n]));
+  const r = await call(POOL_MANAGER, "0x1e2eaeaf" + slot.slice(2));
+  if (!r || r === "0x") return null;
+  const sqrt = Number(BigInt(r) & ((1n << 160n) - 1n)) / 2 ** 96;
+  return sqrt > 0 ? 1 / (sqrt * sqrt) : null;
+}
+
+export async function ponsPriceEth(env, token) {
+  const L = await ponsLaunch(env, token.toLowerCase());
+  if (!L) return null;
+  return L.pool ? poolSpotEth(L.pool) : spotPriceEth(L.curve);
+}
+
+function holderList(xfers, skip, dust = 0n) {
+  const bal = new Map();
+  let burned = 0n;
+  for (const l of xfers) {
+    const from = addrOf(l.topics[1]), to = addrOf(l.topics[2]), v = BigInt(l.data);
+    bal.set(from, (bal.get(from) || 0n) - v);
+    bal.set(to, (bal.get(to) || 0n) + v);
+    if (BURNS.has(to) && from !== ZERO) burned += v;
+  }
+  const holders = [...bal.entries()].filter(([a, v]) => v > dust && !skip.has(a) && !BURNS.has(a)).sort((a, b) => (b[1] > a[1] ? 1 : -1));
+  return { bal, burned, holders };
+}
+
+// A token launched through the Pons pool factory: trades are v4 swaps on its pool; who traded comes from the token transfers in each swap tx.
+async function poolToken(env, token, info, L) {
+  const head = await headBlock();
+  const [swaps, xfers, ethUsd, px] = await Promise.all([
+    L.pool ? logs({ address: POOL_MANAGER, topics: [P.swap, L.pool] }, L.block, head, ADDR_SPAN) : [],
+    logs({ address: token, topics: [T.transfer] }, L.block, head, ADDR_SPAN),
+    price("ETH").then((p) => p.usd).catch(() => null),
+    L.pool ? poolSpotEth(L.pool) : null,
+  ]);
+  const side = new Map();
+  let buys = 0, sells = 0, ethIn = 0, ethOut = 0, lastTrade = L.block;
+  for (const s of swaps) {
+    const a0 = int128(words(s.data)[0]);
+    lastTrade = parseInt(s.blockNumber, 16);
+    if (a0 < 0n) { buys++; ethIn += eth(-a0); side.set(s.transactionHash, { buy: true, eth: eth(-a0) }); }
+    else { sells++; ethOut += eth(a0); side.set(s.transactionHash, { buy: false, eth: eth(a0) }); }
+  }
+  const perTx = new Map();
+  for (const l of xfers) {
+    if (!side.has(l.transactionHash)) continue;
+    const m = perTx.get(l.transactionHash) || new Map();
+    const from = addrOf(l.topics[1]), to = addrOf(l.topics[2]), v = BigInt(l.data);
+    m.set(from, (m.get(from) || 0n) - v);
+    m.set(to, (m.get(to) || 0n) + v);
+    perTx.set(l.transactionHash, m);
+  }
+  const dust = (info.supply || 0n) / 10n ** 9n;
+  const buyers = new Set(), sellers = new Set();
+  let devSoldTokens = 0n, devSoldEth = 0;
+  for (const [tx, m] of perTx) {
+    const s = side.get(tx);
+    for (const [a, v] of m) {
+      if (INFRA.has(a) || (v < 0n ? -v : v) <= dust) continue;
+      if (s.buy && v > 0n) buyers.add(a);
+      if (!s.buy && v < 0n) {
+        sellers.add(a);
+        if (a === L.creator) { devSoldTokens += -v; devSoldEth += s.eth; }
+      }
+    }
+  }
+  const { bal, burned, holders } = holderList(xfers, INFRA, dust);
+  const supply = Number(info.supply) || 1;
+  const pctOf = (v) => +((Number(v) / supply) * 100).toFixed(2);
+  const priceUsd = px && ethUsd ? px * ethUsd : null;
+  return {
+    token, name: info.name, symbol: info.symbol, pons: true, venue: "pons pool (uniswap v4)", pool: L.pool, curve: null, creator: L.creator,
+    launched: ago(head - L.block), launchBlock: L.block, devBuyEth: +L.devEth.toFixed(4),
+    devHoldsPct: pctOf(bal.get(L.creator) || 0n), devSold: devSoldTokens > 0n, devSoldEth: +devSoldEth.toFixed(4),
+    trades: { buys, sells, buyers: buyers.size, sellers: sellers.size, ethIn: +ethIn.toFixed(4), ethOut: +ethOut.toFixed(4), last: ago(head - lastTrade) },
+    holders: holders.length, top: holders.slice(0, 5).map(([a, v]) => ({ address: a, pct: pctOf(v), dev: a === L.creator })),
+    top10Pct: +holders.slice(0, 10).reduce((s, [, v]) => s + pctOf(v), 0).toFixed(2), burnedPct: pctOf(burned),
+    graduated: false, netEthIn: +(ethIn - ethOut).toFixed(4),
+    priceUsd, mcapUsd: priceUsd ? Math.round(priceUsd * eth(info.supply)) : null,
+    explorer: `${EXPLORER}/token/${token}`,
+  };
+}
+
+// Full read of a Pons token: launch, dev behaviour, trades, holders, price.
 export async function ponsToken(env, token) {
   token = token.toLowerCase();
   const info = await erc20(token);
   if (!info) return null;
   const L = await ponsLaunch(env, token);
   if (!L) return { token, ...info, pons: false };
+  if (!L.curve) return poolToken(env, token, info, L);
   const head = await headBlock();
   const [curveLogs, xfers, ethUsd] = await Promise.all([
     logs({ address: L.curve }, L.block, head, ADDR_SPAN),
@@ -251,10 +357,20 @@ export async function walletActivity(env, addr, { from, to } = {}) {
     }
   }
   transfers.sort((a, b) => b.block - a.block);
+  const pooled = transfers.filter((x) => INFRA.has(x.counterparty)).slice(0, 15);
+  for (const x of pooled) {
+    const rc = await rpc("eth_getTransactionReceipt", [x.tx]).catch(() => null);
+    const s = rc?.logs.find((l) => l.address.toLowerCase() === POOL_MANAGER && l.topics[0] === P.swap);
+    if (!s) continue;
+    const a0 = int128(words(s.data)[0]);
+    trades.push({ side: x.dir === "in" ? "buy" : "sell", token: x.token, symbol: x.symbol, block: x.block, when: x.when, eth: +eth(a0 < 0n ? -a0 : a0).toFixed(5), tokens: Math.round(x.amount), tx: x.tx });
+    x.trade = true;
+  }
+  trades.sort((a, b) => b.block - a.block);
   return {
     address: addr, contract: code !== "0x", ethBalance: +eth(BigInt(balHex)).toFixed(5), txCount: parseInt(nonceHex, 16),
     window: { from, to: head, minutes: Math.round(((head - from) * MS_PER_BLOCK) / 60000) },
-    trades: trades.slice(0, 25), transfers: transfers.slice(0, 25), explorer: `${EXPLORER}/address/${addr}`,
+    trades: trades.slice(0, 25), transfers: transfers.filter((x) => !x.trade).slice(0, 25), explorer: `${EXPLORER}/address/${addr}`,
   };
 }
 
@@ -262,15 +378,29 @@ export async function walletActivity(env, addr, { from, to } = {}) {
 export async function ponsLaunches(env, { from, to } = {}) {
   const head = to ?? (await headBlock());
   from = Math.max(from ?? head - 3300, head - 50000);
-  const [launches, lbs] = await Promise.all([
+  const [launches, lbs, poolLaunches, hookLogs] = await Promise.all([
     logs({ address: FACTORY, topics: [T.launch] }, from, head, ADDR_SPAN),
     logs({ address: LAUNCH_AND_BUY }, from, head, ADDR_SPAN),
+    logs({ address: POOL_FACTORY, topics: [P.launch] }, from, head, ADDR_SPAN),
+    logs({ address: HOOK, topics: [[P.pool, P.devBuy]] }, from, head, ADDR_SPAN),
   ]);
   const dev = new Map(lbs.filter((l) => l.topics[0].startsWith(T.launchBuy)).map((l) => [addrOf(l.topics[1]), eth(words(l.data)[1])]));
-  const out = launches.map((l) => {
-    const token = addrOf(l.topics[1]);
-    return { token, curve: addrOf(l.topics[2]), creator: addrOf(l.topics[3]), block: parseInt(l.blockNumber, 16), when: ago(head - parseInt(l.blockNumber, 16)), devBuyEth: +(dev.get(token) || 0).toFixed(4) };
-  }).reverse();
+  const poolOf = new Map(), poolBuy = new Map();
+  for (const l of hookLogs) {
+    if (l.topics[0] === P.pool) poolOf.set(addrOf("0x" + l.data.slice(2, 66)), l.topics[1]);
+    else poolBuy.set(l.topics[1], eth(words(l.data)[0]));
+  }
+  const at = (l) => ({ block: parseInt(l.blockNumber, 16), when: ago(head - parseInt(l.blockNumber, 16)) });
+  const out = [
+    ...launches.map((l) => {
+      const token = addrOf(l.topics[1]);
+      return { token, curve: addrOf(l.topics[2]), creator: addrOf(l.topics[3]), ...at(l), devBuyEth: +(dev.get(token) || 0).toFixed(4) };
+    }),
+    ...poolLaunches.map((l) => {
+      const token = addrOf(l.topics[1]), pool = poolOf.get(token) || null;
+      return { token, curve: null, pool, creator: addrOf(l.topics[2]), ...at(l), devBuyEth: +((pool && poolBuy.get(pool)) || 0).toFixed(4) };
+    }),
+  ].sort((a, b) => b.block - a.block);
   return { head, from, launches: out };
 }
 
@@ -283,18 +413,41 @@ export async function nameLaunches(env, list, n = 12) {
   return list;
 }
 
-// Recent sells by each creator on their own curve, to tell "dev still holding" from "dev dumped".
+// ETH each creator got from selling their own token, keyed by token, to tell "dev still holding" from "dev dumped".
 export async function devSold(env, launches) {
-  if (!launches.length) return new Map();
+  const sold = new Map();
+  if (!launches.length) return sold;
   const head = await headBlock();
   const from = Math.max(Math.min(...launches.map((l) => l.block)), head - 99000);
-  const curves = launches.map((l) => l.curve);
-  const sells = await rpc("eth_getLogs", [{ address: curves, topics: [T.sell], fromBlock: hex(from), toBlock: hex(head) }]).catch(() => []);
-  const byCurve = new Map(launches.map((l) => [l.curve.toLowerCase(), l.creator.toLowerCase()]));
-  const sold = new Map();
-  for (const s of sells) {
-    const creator = byCurve.get(s.address.toLowerCase());
-    if (creator && addrOf(s.topics[1]) === creator) sold.set(s.address.toLowerCase(), (sold.get(s.address.toLowerCase()) || 0) + eth(words(s.data)[1]));
+  const range = { fromBlock: hex(from), toBlock: hex(head) };
+  const curved = launches.filter((l) => l.curve), pooled = launches.filter((l) => !l.curve && l.pool);
+  if (curved.length) {
+    const byCurve = new Map(curved.map((l) => [l.curve.toLowerCase(), l]));
+    const sells = await rpc("eth_getLogs", [{ address: curved.map((l) => l.curve), topics: [T.sell], ...range }]).catch(() => []);
+    for (const s of sells) {
+      const l = byCurve.get(s.address.toLowerCase());
+      if (l && addrOf(s.topics[1]) === l.creator.toLowerCase()) sold.set(l.token, (sold.get(l.token) || 0) + eth(words(s.data)[1]));
+    }
+  }
+  if (pooled.length) {
+    const creatorOf = new Map(pooled.map((l) => [l.token.toLowerCase(), l.creator.toLowerCase()]));
+    const outs = await rpc("eth_getLogs", [{ address: pooled.map((l) => l.token), topics: [T.transfer, [...new Set(pooled.map((l) => topicOf(l.creator)))]], ...range }]).catch(() => []);
+    const mine = outs.filter((o) => creatorOf.get(o.address.toLowerCase()) === addrOf(o.topics[1]));
+    if (mine.length) {
+      const swaps = await rpc("eth_getLogs", [{ address: POOL_MANAGER, topics: [P.swap, [...new Set(pooled.map((l) => l.pool))]], ...range }]).catch(() => []);
+      const sellEth = new Map();
+      for (const s of swaps) {
+        const a0 = int128(words(s.data)[0]);
+        if (a0 > 0n) sellEth.set(s.transactionHash, eth(a0));
+      }
+      const seen = new Set();
+      for (const o of mine) {
+        const e = sellEth.get(o.transactionHash), k = o.address.toLowerCase();
+        if (e === undefined || seen.has(k + o.transactionHash)) continue;
+        seen.add(k + o.transactionHash);
+        sold.set(k, (sold.get(k) || 0) + e);
+      }
+    }
   }
   return sold;
 }

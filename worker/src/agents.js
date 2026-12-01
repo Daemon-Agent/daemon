@@ -224,12 +224,12 @@ const GATHER = {
     const { launches } = await ponsLaunches(env, { from: mem.block ? mem.block + 1 : head - blocksFor(a.every_min), to: head });
     mem.block = head;
     const fresh = launches.filter((l) => l.devBuyEth >= minDev);
-    const pending = [...(mem.pending || []), ...fresh.map(({ token, curve, creator, block, devBuyEth }) => ({ token, curve, creator, block, devBuyEth }))].slice(-40);
+    const pending = [...(mem.pending || []), ...fresh.map(({ token, curve, pool, creator, block, devBuyEth }) => ({ token, curve, pool, creator, block, devBuyEth }))].slice(-40);
     const holdBlocks = blocksFor(hold);
     const ripe = pending.filter((p) => head - p.block >= holdBlocks);
     mem.pending = pending.filter((p) => head - p.block < holdBlocks);
     const sold = hold && ripe.length ? await devSold(env, ripe) : new Map();
-    const keep = ripe.filter((p) => !sold.has(p.curve.toLowerCase()));
+    const keep = ripe.filter((p) => !sold.has(p.token.toLowerCase()));
     await nameLaunches(env, keep, 8);
     const filter = minDev ? ` with a dev buy of ${minDev}+ ETH` : "";
     const lines = [`${launches.length} new pons launch${launches.length === 1 ? "" : "es"} since last look, ${fresh.length}${filter}.`];

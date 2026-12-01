@@ -2,6 +2,7 @@
 import { formatEther, parseAbi, parseEther } from "viem";
 import { pub } from "./wallet.js";
 import { price } from "./tools.js";
+import { ponsPriceEth } from "./onchain.js";
 
 const HOUR = 3600e3;
 const DAY = 24 * HOUR;
@@ -60,8 +61,12 @@ export async function aiBudget(env) {
   return { spent, budget, fees24h, share, floor, ok: spent < budget };
 }
 
-// Price of 1 token in ETH, quoted by simulating a tiny buy on the Pons curve (after graduation: DexScreener).
+// Price of 1 token in ETH: a simulated tiny buy on the Pons curve, or the Pons pool's slot0, else DexScreener.
 async function spotEth(env) {
+  if (!env.CURVE_ADDRESS) {
+    const px = await ponsPriceEth(env, env.TOKEN_ADDRESS).catch(() => null);
+    if (px) return px;
+  }
   if (env.CURVE_ADDRESS) {
     try {
       const probe = parseEther("0.0001");
